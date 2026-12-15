@@ -1,4 +1,5 @@
 #include "nc/Connection.hpp"
+#include "nc/Config.hpp"
 
 #include <array>
 #include <iostream>
@@ -20,7 +21,7 @@ asio::awaitable<tcp::socket> connect(std::string host, std::uint16_t port) {
 }
 
 asio::awaitable<void> receive(tcp::socket& socket) {
-    std::array<char, 1024> buffer;
+    std::array<char, recv_buffer_size> buffer;
     while (true) {
         auto [error, count] = co_await socket.async_read_some(asio::buffer(buffer), asio::as_tuple);
         if (error == asio::error::eof) {
@@ -34,13 +35,15 @@ asio::awaitable<void> receive(tcp::socket& socket) {
     }
 }
 
-asio::awaitable<void> send_keyboard(tcp::socket& socket) {
+asio::awaitable<void> send_keyboard(tcp::socket& socket, bool shutdown_on_eof) {
     asio::posix::stream_descriptor keyboard{co_await asio::this_coro::executor, ::dup(STDIN_FILENO)};
-    std::array<char, 1024> buffer;
+    std::array<char, send_buffer_size> buffer;
     while (true) {
         auto [error, count] = co_await keyboard.async_read_some(asio::buffer(buffer), asio::as_tuple);
         if (error == asio::error::eof) {
-            socket.shutdown(tcp::socket::shutdown_send);
+            if (shutdown_on_eof) {
+                socket.shutdown(tcp::socket::shutdown_send);
+            }
             co_return;
         }
         if (error) {
