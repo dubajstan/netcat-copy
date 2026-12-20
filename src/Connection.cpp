@@ -1,10 +1,7 @@
-#include "nc/Connection.hpp"
 #include "nc/Config.hpp"
 
 #include <array>
-#include <iostream>
 #include <unistd.h>
-#include <chrono>
 
 namespace asio = boost::asio;
 using asio::ip::tcp;
@@ -21,6 +18,7 @@ asio::awaitable<tcp::socket> connect(std::string host, std::uint16_t port) {
 }
 
 asio::awaitable<void> receive(tcp::socket& socket) {
+    asio::posix::stream_descriptor output{co_await asio::this_coro::executor, ::dup(STDOUT_FILENO)};
     std::array<char, recv_buffer_size> buffer;
     while (true) {
         auto [error, count] = co_await socket.async_read_some(asio::buffer(buffer), asio::as_tuple);
@@ -30,8 +28,7 @@ asio::awaitable<void> receive(tcp::socket& socket) {
         if (error) {
             throw boost::system::system_error{error};
         }
-        std::cout.write(buffer.data(), static_cast<std::streamsize>(count));
-        std::cout.flush();
+        co_await asio::async_write(output, asio::buffer(buffer, count));
     }
 }
 
