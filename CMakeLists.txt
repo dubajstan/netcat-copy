@@ -17,23 +17,14 @@ FetchContent_Declare(CLI11
 )
 FetchContent_MakeAvailable(CLI11)
 
-add_executable(nc
-    src/main.cpp
-    src/Cli.cpp
-    src/Connection.cpp
-)
+add_library(nc_warnings INTERFACE)
+target_compile_options(nc_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 
-target_include_directories(nc PRIVATE include)
+add_subdirectory(src)
+add_subdirectory(app)
 
-target_link_libraries(nc PRIVATE
-    Boost::headers
-    Threads::Threads
-    CLI11::CLI11
-)
-
-target_precompile_headers(nc PRIVATE 
-    <boost/asio.hpp>
-    <CLI/CLI.hpp>
-)
-
-target_compile_options(nc PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+option(BUILD_TESTS "Build unit tests" OFF)
+if(BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

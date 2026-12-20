@@ -12,16 +12,38 @@ data in both directions:
 - A C++23 compiler (tested with Clang 21 and GCC 15)
 - CMake 4.2.3 or newer, and Ninja
 - Boost 1.90 or newer (only the header-only Boost.Asio is used)
-- Internet access on the first build, to download [CLI11](https://github.com/CLIUtils/CLI11)
+- Internet access on the first build, to download
+  [CLI11](https://github.com/CLIUtils/CLI11) and, for Debug builds,
+  [GoogleTest](https://github.com/google/googletest) (unless CMake finds it
+  installed)
 
 ## Building
 
+There are two CMake presets. Their names are case-sensitive:
+
+| Preset | Program | Tests |
+|---|---|---|
+| `Release` | `build/Release/nc` | not built |
+| `Debug` | `build/Debug/nc` | built |
+
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
+cmake --preset Release
+cmake --build --preset Release
 ```
 
-The program is built as `build/nc`.
+## Testing
+
+The tests use GoogleTest and are built only with the `Debug` preset:
+
+```bash
+cmake --preset Debug
+cmake --build --preset Debug
+ctest --preset Debug
+```
+
+They cover the command-line options, the network coroutines (using real
+connections on localhost), and the exit codes for errors and `SIGTERM`.
+To build them with another preset, add `-DBUILD_TESTS=ON`.
 
 ## Usage
 
@@ -48,16 +70,16 @@ to stdout.)
 Chat between two terminals:
 
 ```bash
-./build/nc -v -l 9000           # terminal 1
-./build/nc -v localhost 9000    # terminal 2, then type in both
+./build/Release/nc -v -l 9000           # terminal 1
+./build/Release/nc -v localhost 9000    # terminal 2, then type in both
 ```
 
 Copy a file over the network. The sender needs `-N`, so the receiver learns
 that the file is complete:
 
 ```bash
-./build/nc -l 9000 < /dev/null > copy.bin       # receiving side
-./build/nc -N localhost 9000 < big-file.bin     # sending side
+./build/Release/nc -l 9000 < /dev/null > copy.bin       # receiving side
+./build/Release/nc -N localhost 9000 < big-file.bin     # sending side
 cmp copy.bin big-file.bin                       # no output: identical
 ```
 
@@ -65,13 +87,13 @@ Count the bytes you send:
 
 ```bash
 /usr/bin/nc -l 127.0.0.1 9000 < /dev/null | wc -c    # terminal 1
-echo hello | ./build/nc -N localhost 9000             # terminal 2; terminal 1 prints 6
+echo hello | ./build/Release/nc -N localhost 9000             # terminal 2; terminal 1 prints 6
 ```
 
 Send an HTTP request:
 
 ```bash
-printf 'GET / HTTP/1.0\r\nHost: example.com\r\n\r\n' | ./build/nc example.com 80
+printf 'GET / HTTP/1.0\r\nHost: example.com\r\n\r\n' | ./build/Release/nc example.com 80
 ```
 
 Don't use `-N` here: many web servers, example.com included, close the
@@ -86,6 +108,7 @@ itself uses a helper thread to resolve host names.)
 |---|---|
 | `connect` | Resolve the host name and try each address until one connects |
 | `wait_for_client` | Accept one client on the given port |
+| `run_client`, `run_server` | Connect or accept, then copy data in both directions |
 | `receive` | Network to stdout, until the other side stops sending |
 | `send_keyboard` | Stdin to network; at end of input, with `-N`, it half-closes the socket |
 
@@ -124,7 +147,7 @@ closed by their destructors.
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Error, such as connection refused, host not found or port in use |
+| 1 | Error, such as connection refused, port in use or a full disk |
 | 105 | HOST or PORT missing, or a port that isn't a number from 1 to 65535 |
 | 108 | `-l` combined with HOST or PORT |
 | 109 | Unknown option or extra argument |
@@ -144,24 +167,24 @@ reports as 141.
 - If the other side closes the connection while stdin is still open, `nc` keeps
   running. It exits at end of input (Ctrl+D), or with an error such as
   `Broken pipe` after you send another line or two.
-- Errors writing to stdout are not detected. If the disk is full, for example,
-  output is lost and the exit code is still 0.
-- When stdin and stdout are the same terminal, a large burst of incoming data
-  can be cut off, and nothing more is printed after that. Redirect stdout to a
-  file for large transfers.
-- If both directions fail at once, as when the other side resets the
-  connection, the message may be only `error: multiple exceptions`.
+- If receiving fails while stdin is still open, for example because the disk is
+  full or the other side resets the connection, the message is only
+  `error: multiple exceptions`. The exit code is still 1.
 - No timeouts: connecting to an unreachable host waits for the system's
   timeout.
 
 ## Project layout
 
 ```
-include/nc/Cli.hpp          command-line options (CLI11)
-include/nc/Options.hpp      parsed options
-include/nc/Config.hpp       constants
-include/nc/Connection.hpp   network coroutines
-src/main.cpp                event loop, Ctrl+C, client and server sessions
-src/Cli.cpp
-src/Connection.cpp
+app/main.cpp                parses the options and calls nc::run
+include/nc/                 headers
+  App.hpp                   event loop, Ctrl+C, exit codes
+  Cli.hpp                   command-line options (CLI11)
+  Config.hpp                constants
+  Connection.hpp            network coroutines
+  Options.hpp               parsed options
+  Session.hpp               client and server sessions
+src/                        the nc_core static library: everything except main
+tests/                      GoogleTest tests
+CMakePresets.json           Debug and Release presets
 ```
