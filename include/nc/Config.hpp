@@ -8,5 +8,5 @@ constexpr int max_port{65535};
 
 constexpr int exit_success{0};
 constexpr int exit_error{1};
-constexpr int exit_interrupted{130}; // 128 + SIGINT, as in a shell
-} // namespace nc
+constexpr int exit_interrupted{130};
+}

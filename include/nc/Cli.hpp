@@ -5,4 +5,4 @@
 
 namespace nc {
 void configure_cli(CLI::App& app, Options& options);
-}// namespace nc
+}

@@ -13,7 +13,6 @@ namespace asio = boost::asio;
 using asio::ip::tcp;
 
 namespace {
-// A port that nobody listens on.
 std::uint16_t free_port() {
     asio::io_context io;
     return tcp::acceptor{io, {asio::ip::address_v4::loopback(), 0}}.local_endpoint().port();
@@ -40,7 +39,6 @@ TEST(AppTest, ReturnsOneHundredThirtyOnSigterm) {
     nc::Options options;
     options.listen_port = free_port();
 
-    // Once the port accepts a connection, the signal handler is installed too.
     std::jthread interrupter{[port = options.listen_port](std::stop_token stop) {
         asio::io_context io;
         tcp::socket socket{io};
@@ -53,8 +51,11 @@ TEST(AppTest, ReturnsOneHundredThirtyOnSigterm) {
         if (!error) {
             std::raise(SIGTERM);
         }
+        while (!stop.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
     }};
 
     EXPECT_EQ(nc::run(options), 130);
 }
-} // namespace
+}

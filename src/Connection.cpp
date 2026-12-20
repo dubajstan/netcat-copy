@@ -1,3 +1,4 @@
+#include "nc/Connection.hpp"
 #include "nc/Config.hpp"
 
 #include <array>
@@ -56,4 +57,4 @@ asio::awaitable<tcp::socket> wait_for_client(std::uint16_t port) {
     auto socket = co_await acceptor.async_accept();
     co_return socket;
 }
-} //namespace nc
+}

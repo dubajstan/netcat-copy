@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include "Redirect.hpp"
 #include "nc/Connection.hpp"
 
 namespace asio = boost::asio;
@@ -21,26 +22,6 @@ using asio::ip::tcp;
 namespace {
 const tcp::endpoint any_free_port{asio::ip::address_v4::loopback(), 0};
 
-// Points a descriptor (stdin or stdout) at another file; the destructor undoes it.
-class Redirect {
-public:
-    Redirect(int target, int source) : target_{target}, saved_{::dup(target)} {
-        std::fflush(stdout); // keep GoogleTest's own output out of the file
-        ::dup2(source, target_);
-    }
-    ~Redirect() {
-        ::dup2(saved_, target_);
-        ::close(saved_);
-    }
-    Redirect(const Redirect&) = delete;
-    Redirect& operator=(const Redirect&) = delete;
-
-private:
-    int target_;
-    int saved_;
-};
-
-// A temporary file, deleted automatically when closed.
 class TempFile {
 public:
     explicit TempFile(const std::string& content = "") : file_{std::tmpfile()} {
@@ -72,7 +53,6 @@ private:
 
 class ConnectionTest : public testing::Test {
 protected:
-    // Runs a coroutine to the end. Rethrows its exception, and throws if it hangs.
     template <typename Coroutine>
     void run(Coroutine coroutine) {
         auto result = asio::co_spawn(io, std::move(coroutine), asio::use_future);
@@ -84,14 +64,12 @@ protected:
         result.get();
     }
 
-    // Connects `socket` (used by nc) with `peer` (the other side).
     void connect_pair() {
         tcp::acceptor acceptor{io, any_free_port};
         socket.connect(acceptor.local_endpoint());
         acceptor.accept(peer);
     }
 
-    // A port that nobody listens on.
     std::uint16_t free_port() {
         return tcp::acceptor{io, any_free_port}.local_endpoint().port();
     }
@@ -130,7 +108,7 @@ TEST_F(ConnectionTest, WaitForClientAcceptsConnection) {
         auto client = co_await nc::wait_for_client(port);
         accepted = client.is_open();
     }, asio::detached);
-    io.poll(); // start listening before the client connects
+    io.poll();
 
     run([&]() -> asio::awaitable<void> { co_await nc::connect("127.0.0.1", port); });
     EXPECT_TRUE(accepted);
@@ -138,7 +116,7 @@ TEST_F(ConnectionTest, WaitForClientAcceptsConnection) {
 
 TEST_F(ConnectionTest, ReceiveWritesEverythingToStdout) {
     connect_pair();
-    const std::string data(200'000, 'a'); // more than one receive buffer
+    const std::string data(200'000, 'a');
     TempFile output;
 
     {
@@ -150,10 +128,9 @@ TEST_F(ConnectionTest, ReceiveWritesEverythingToStdout) {
         run([&] { return nc::receive(socket); });
     }
 
-    EXPECT_TRUE(output.content() == data); // EXPECT_EQ would print 200 000 characters
+    EXPECT_TRUE(output.content() == data);
 }
 
-// A small pipe fills up quickly, like a slow terminal, so writes are only partial.
 TEST_F(ConnectionTest, ReceiveWaitsForSlowOutput) {
     connect_pair();
     const std::string data(200'000, 'a');
@@ -230,11 +207,10 @@ TEST_F(ConnectionTest, SendKeyboardWithoutShutdownKeepsConnectionOpen) {
     });
     EXPECT_EQ(received, "hello");
 
-    // No more data, but no EOF either: the connection is still open.
     peer.non_blocking(true);
     char extra{};
     boost::system::error_code error;
     peer.read_some(asio::buffer(&extra, 1), error);
     EXPECT_EQ(error, asio::error::would_block);
 }
-} // namespace
+}

@@ -42,7 +42,7 @@ ctest --preset Debug
 ```
 
 They cover the command-line options, the network coroutines (using real
-connections on localhost), and the exit codes for errors and `SIGTERM`.
+connections on localhost), both directions together, and the exit codes for errors and `SIGTERM`.
 To build them with another preset, add `-DBUILD_TESTS=ON`.
 
 ## Usage
@@ -108,15 +108,20 @@ itself uses a helper thread to resolve host names.)
 |---|---|
 | `connect` | Resolve the host name and try each address until one connects |
 | `wait_for_client` | Accept one client on the given port |
-| `run_client`, `run_server` | Connect or accept, then copy data in both directions |
+| `run_client`, `run_server` | Connect or accept, then call `relay` |
+| `relay` | Copy data in both directions until both are finished |
 | `receive` | Network to stdout, until the other side stops sending |
 | `send_keyboard` | Stdin to network; at end of input, with `-N`, it half-closes the socket |
 
 After connecting, both directions run at the same time:
 
 ```cpp
-co_await (receive(socket) && send_keyboard(socket, options.shutdown_on_eof));
+co_await (ignore_cancellation(receive(socket))
+    && ignore_cancellation(send_keyboard(socket, shutdown_on_eof)));
 ```
+
+If one direction fails, `&&` cancels the other. `ignore_cancellation` lets the
+cancelled one end quietly, so `nc` reports the original error.
 
 ### Half-close
 
@@ -138,9 +143,9 @@ can finish sending before the other. An error in either direction ends both.
 
 ### Ctrl+C
 
-A `signal_set` waits for `SIGINT` and `SIGTERM`. On a signal it stops the
-`io_context`, the paused coroutines are destroyed, and their sockets are
-closed by their destructors.
+A `signal_set` waits for `SIGINT` and `SIGTERM`. On a signal, a
+`cancellation_signal` cancels whatever the coroutines are waiting for. They
+finish normally, and their sockets are closed by their destructors.
 
 ## Exit codes
 
@@ -167,9 +172,6 @@ reports as 141.
 - If the other side closes the connection while stdin is still open, `nc` keeps
   running. It exits at end of input (Ctrl+D), or with an error such as
   `Broken pipe` after you send another line or two.
-- If receiving fails while stdin is still open, for example because the disk is
-  full or the other side resets the connection, the message is only
-  `error: multiple exceptions`. The exit code is still 1.
 - No timeouts: connecting to an unreachable host waits for the system's
   timeout.
 

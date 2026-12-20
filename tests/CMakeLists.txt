@@ -10,6 +10,7 @@ add_executable(nc_tests
     AppTest.cpp
     CliTest.cpp
     ConnectionTest.cpp
+    SessionTest.cpp
 )
 target_link_libraries(nc_tests PRIVATE nc_core nc_warnings GTest::gtest_main)
 

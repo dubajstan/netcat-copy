@@ -3,7 +3,6 @@
 #include "nc/Cli.hpp"
 
 namespace {
-// A fresh parser and fresh options for every test.
 class CliTest : public testing::Test {
 protected:
     CliTest() { nc::configure_cli(app, options); }
@@ -69,4 +68,4 @@ TEST_F(CliTest, RejectsListenWithHost) {
 TEST_F(CliTest, RejectsUnknownOption) {
     EXPECT_THROW(app.parse("--bogus localhost 9000"), CLI::ExtrasError);
 }
-} // namespace
+}
