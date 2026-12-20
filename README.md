@@ -37,8 +37,11 @@ nc [-v] [-N] -l PORT        wait for one client on PORT
 | `-v`, `--verbose` | Print connection info to stderr |
 | `-h`, `--help` | Show help |
 
-Only data is written to stdout. Messages and errors go to stderr, so output
-can be redirected into a file safely.
+`-l` can't be combined with HOST or PORT.
+
+During a connection, only received data is written to stdout. Messages and
+errors go to stderr, so they never mix with redirected output. (`--help` prints
+to stdout.)
 
 ## Examples
 
@@ -76,7 +79,8 @@ connection without answering when they see a half-close.
 
 ## How it works
 
-Everything runs on **one thread**, in one `boost::asio::io_context`.
+All coroutines run on **one thread**, in one `boost::asio::io_context`. (Asio
+itself uses a helper thread to resolve host names.)
 
 | Coroutine | Job |
 |---|---|
@@ -106,8 +110,8 @@ No setting works for every server, so it's a flag, as in the system `nc`:
 
 Without `-N`, `nc` stops reading stdin but leaves the connection fully open.
 
-The program ends when **both** directions are finished. So no data is lost
-when one side finishes sending before the other.
+Normally, the program ends when **both** directions are finished, so one side
+can finish sending before the other. An error in either direction ends both.
 
 ### Ctrl+C
 
@@ -121,8 +125,15 @@ closed by their destructors.
 |---|---|
 | 0 | Success |
 | 1 | Error, such as connection refused, host not found or port in use |
-| 105 | Invalid command-line arguments (from CLI11) |
+| 105 | HOST or PORT missing, or a port that isn't a number from 1 to 65535 |
+| 108 | `-l` combined with HOST or PORT |
+| 109 | Unknown option or extra argument |
+| 114 | `-l` without a port |
 | 130 | Interrupted by Ctrl+C or `SIGTERM` |
+
+Codes 105 to 114 come from CLI11. If the program reading `nc`'s output exits
+early (as in `nc ... | head`), `nc` can be killed by `SIGPIPE`, which the shell
+reports as 141.
 
 ## Known limitations
 
@@ -130,9 +141,16 @@ closed by their destructors.
 - Listen mode accepts one client, then exits.
 - Listen mode uses IPv4 on all interfaces (`0.0.0.0`), so other computers on
   your network may be able to connect while it runs.
-- If the other side closes completely while you are typing in a terminal, `nc`
-  notices only on your next line or two, when sending fails with
-  `Broken pipe`.
+- If the other side closes the connection while stdin is still open, `nc` keeps
+  running. It exits at end of input (Ctrl+D), or with an error such as
+  `Broken pipe` after you send another line or two.
+- Errors writing to stdout are not detected. If the disk is full, for example,
+  output is lost and the exit code is still 0.
+- When stdin and stdout are the same terminal, a large burst of incoming data
+  can be cut off, and nothing more is printed after that. Redirect stdout to a
+  file for large transfers.
+- If both directions fail at once, as when the other side resets the
+  connection, the message may be only `error: multiple exceptions`.
 - No timeouts: connecting to an unreachable host waits for the system's
   timeout.
 
